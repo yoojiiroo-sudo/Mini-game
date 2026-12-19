@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ミニ・ローグライク</title>
+<meta name="claude:search" content="スマホでも遊べる、ターン制のローグライク（ダンジョン探索）ゲーム。毎回ランダムに生成される迷宮を進み、敵を倒してレベルを上げ、階段で下の階を目指す。暗いダンジョン調のドット風ビジュアルで、スワイプ・十字ボタン・キーボードで操作する。Rogue や Pixel Dungeon に似たゲーム。">
+<style>
+:root{--bg:#0f0d14;--panel:#1a1724;--line:#2d2840;--text:#e9e4f5;--dim:#8d86a3;--hp:#e5484d;--xp:#6e9bff;--gold:#f5c542}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;overscroll-behavior:none}
+body{min-height:100dvh;display:flex;justify-content:center;padding:max(8px,env(safe-area-inset-top)) 8px max(10px,env(safe-area-inset-bottom))}
+#app{width:100%;max-width:440px;display:flex;flex-direction:column;gap:8px;user-select:none;-webkit-user-select:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+
+<style>
+#hud{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:grid;gap:6px}
+.row{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--dim)}
+.row b{color:var(--text);font-variant-numeric:tabular-nums}
+.bar{height:10px;border-radius:6px;background:#0b0a10;overflow:hidden;position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;width:100%;transition:width .2s}
+#hpbar i{background:linear-gradient(90deg,#b8343a,var(--hp))}
+#xpbar{height:5px}
+#xpbar i{background:var(--xp)}
+#hptext{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:#fff;text-shadow:0 0 3px #000}
+</style>
+
+<style>
+#stage{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#000;aspect-ratio:1/1;width:100%}
+#cv{display:block;width:100%;height:100%;touch-action:none}
+#stage.hit{animation:shake .18s}
+@keyframes shake{0%{transform:translate(0,0)}25%{transform:translate(-4px,2px)}50%{transform:translate(4px,-2px)}75%{transform:translate(-2px,2px)}100%{transform:translate(0,0)}}
+#flash{position:absolute;inset:0;pointer-events:none;background:radial-gradient(transparent 50%,rgba(229,72,77,.55));opacity:0;transition:opacity .25s}
+#stage.hit #flash{opacity:1;transition:none}
+#banner{position:absolute;left:0;right:0;top:10px;text-align:center;font-weight:800;font-size:18px;letter-spacing:.08em;text-shadow:0 2px 8px #000;opacity:0;transition:opacity .5s;pointer-events:none}
+#banner.on{opacity:1;transition:none}
+#over{position:absolute;inset:0;background:rgba(8,6,12,.88);display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px}
+#over.on{display:flex}
+#over h2{margin:0;font-size:26px;color:var(--hp)}
+#over p{margin:0;color:var(--dim);font-size:14px;line-height:1.6}
+#over p b{color:var(--text)}
+</style>
+
+<style>
+#log{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:13px;line-height:1.5;height:4.9em;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+#log div{color:var(--dim)}
+#log div:last-child{color:var(--text)}
+#ctrl{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#pad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(3,56px);gap:6px}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:12px;font-size:22px;display:flex;align-items:center;justify-content:center;touch-action:manipulation;cursor:pointer}
+.btn:active{background:#2a2540}
+#side{display:flex;flex-direction:column;gap:8px;flex:1;max-width:150px;font-size:12px;color:var(--dim);line-height:1.6}
+#side .btn{font-size:14px;height:44px;color:var(--text)}
+button{font:inherit}
+.big{background:#6e5bd8;border:0;color:#fff;padding:12px 28px;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer}
+.big:active{background:#5a49b8}
+</style>
+
+<style>
+#mmwrap{position:absolute;top:6px;right:6px;z-index:2}
+#mm{display:block;width:110px;height:110px;border-radius:8px;background:rgba(8,6,12,.62);border:1px solid rgba(255,255,255,.18)}
+#mmbtn{display:none;width:34px;height:34px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(8,6,12,.7);font-size:17px;align-items:center;justify-content:center;cursor:pointer}
+#mmwrap.off #mm{display:none}
+#mmwrap.off #mmbtn{display:flex}
+#shop{position:absolute;inset:0;background:rgba(8,6,12,.93);display:none;flex-direction:column;gap:6px;padding:10px;overflow:auto;z-index:3}
+#shop.on{display:flex}
+#over{z-index:4}
+#shopbtn{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:2;box-shadow:0 4px 16px rgba(0,0,0,.6);white-space:nowrap}
+#shopbtn[hidden]{display:none}
+#bossbar{position:absolute;top:46px;left:50%;transform:translateX(-50%);width:54%;z-index:2;text-align:center;font-size:12px;font-weight:800;text-shadow:0 1px 4px #000;display:grid;gap:3px}
+#bossbar[hidden]{display:none}
+#bossfill{background:linear-gradient(90deg,#b8343a,#ff8a3d)}
+#mute{position:absolute;top:6px;left:6px;z-index:2;width:34px;height:34px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(8,6,12,.7);font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#fff}
+#shop-head{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:16px}
+#shop-head span{color:var(--gold);font-variant-numeric:tabular-nums}
+.item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:8px 10px;min-height:48px;cursor:pointer}
+.item:active:not(:disabled){background:#2a2540}
+.item:disabled{opacity:.4;cursor:default}
+.item .nm{font-size:14px;font-weight:700}
+.item .ds{font-size:11px;color:var(--dim);margin-top:1px}
+.item .pr{color:var(--gold);font-weight:800;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#shop-close{margin-top:auto;border:0;background:#6e5bd8;color:#fff;border-radius:10px;padding:11px;font-size:15px;font-weight:700;cursor:pointer;flex-shrink:0}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div id="hpbar" class="bar"><i></i><div id="hptext"></div></div>
+    <div id="xpbar" class="bar"><i></i></div>
+    <div class="row">
+      <span>🏰 <b id="s-floor">1</b>F</span>
+      <span>Lv <b id="s-lv">1</b></span>
+      <span>⚔️ <b id="s-atk">3</b></span>
+      <span>🛡️ <b id="s-def">0</b></span>
+      <span>💰 <b id="s-gold">0</b></span>
+    </div>
+  </div>
+
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="flash"></div>
+    <div id="banner"></div>
+    <div id="bossbar" hidden><div id="bossname"></div><div class="bar"><i id="bossfill"></i></div></div>
+    <button id="mute" aria-label="サウンド切り替え">🔊</button>
+    <button class="big" id="shopbtn" hidden>🏪 買い物する</button>
+    <div id="mmwrap"><canvas id="mm" aria-label="ミニマップ"></canvas><button id="mmbtn" aria-label="ミニマップを表示">🗺️</button></div>
+    <div id="shop">
+      <div id="shop-head"><div>🏪 ショップ</div><span id="shop-gold"></span></div>
+      <div id="shop-list" style="display:flex;flex-direction:column;gap:6px"></div>
+      <button id="shop-close">閉じる</button>
+    </div>
+    <div id="over">
+      <h2>ゲームオーバー</h2>
+      <p id="over-text"></p>
+      <button class="big" id="retry">もう一度挑戦</button>
+    </div>
+  </div>
+
+  <div id="log"></div>
+
+  <div id="ctrl">
+    <div id="side">
+      <div>敵にぶつかると攻撃。🪜 で下の階へ。🏪 は通り抜けOK。乗ると「買い物する」で💰が使える。🏹 は離れた所から撃ってくる。</div>
+      <button class="btn" id="wait">待機</button>
+    </div>
+    <div id="pad">
+      <span></span><button class="btn" data-d="0,-1" aria-label="上">▲</button><span></span>
+      <button class="btn" data-d="-1,0" aria-label="左">◀</button><button class="btn" data-d="0,0" aria-label="待機">・</button><button class="btn" data-d="1,0" aria-label="右">▶</button>
+      <span></span><button class="btn" data-d="0,1" aria-label="下">▼</button><span></span>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const VW = 11, VH = 11, MW = 44, MH = 44;
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  const $ = id => document.getElementById(id);
+  const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+  const ENEMIES = [
+    { e: '🐀', n: 'ネズミ',     hp: 3,  atk: 1, xp: 2,  min: 1, w: 5 },
+    { e: '🦇', n: 'コウモリ',   hp: 3,  atk: 2, xp: 3,  min: 2, w: 4, erratic: 1 },
+    { e: '👺', n: 'ゴブリン',   hp: 7,  atk: 2, xp: 5,  min: 3, w: 4 },
+    { e: '🏹', n: 'アーチャー', hp: 5,  atk: 2, xp: 7,  min: 3, w: 4, ranged: 5 },
+    { e: '💀', n: 'スケルトン', hp: 10, atk: 3, xp: 8,  min: 4, w: 3 },
+    { e: '🧟', n: 'ゾンビ',     hp: 14, atk: 4, xp: 11, min: 6, w: 3 },
+    { e: '👹', n: 'オーガ',     hp: 20, atk: 6, xp: 18, min: 8, w: 2 }
+  ];
+
+  const BOSSES = [
+    { e: '👑', n: 'ゴブリンキング', hp: 45, atk: 5, xp: 40, summon: 'ゴブリン' },
+    { e: '🐉', n: 'ドラゴン',       hp: 80, atk: 7, xp: 70, ranged: 6, rate: 2, atkName: '炎のブレス' },
+    { e: '☠️', n: 'リッチ',         hp: 70, atk: 6, xp: 90, ranged: 5, rate: 2, atkName: '闇の魔法', summon: 'スケルトン' }
+  ];
+  let map, seen, vis, rooms, ents, items, P, floor, kills, gold, over, logs = [], pops = [];
+  let stairs = null, shop = null, shopOpen = false, shots = [], buys = { hp: 0, atk: 0, def: 0, sight: 0 };
+  let best = 0;
+  try { best = +localStorage.getItem('mrl-best') || 0; } catch (e) {}
+
+  /* ---------- サウンド（Web Audio で自作合成。外部の音源ファイルは使っていません） ---------- */
+  const Snd = (() => {
+    let ctx = null, master, bgmBus, sfxBus, leadBus, softBus, delay, noiseBuf, timer = null, nextT = 0, stepI = 0, wanted = false, muted = false;
+    try { muted = localStorage.getItem('mrl-mute') === '1'; } catch (e) {}
+    const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+    const PROG = [{ r: 45, t: [57, 60, 64] }, { r: 41, t: [53, 57, 60] }, { r: 48, t: [55, 60, 64] }, { r: 43, t: [55, 59, 62] },
+                  { r: 45, t: [57, 60, 64] }, { r: 41, t: [53, 57, 60] }, { r: 48, t: [55, 60, 64] }, { r: 40, t: [52, 56, 59] }];
+    const LEAD = [[76, 0, 0, 72, 0, 0, 71, 0], [69, 0, 72, 0, 0, 0, 77, 76], [76, 0, 0, 79, 0, 76, 0, 72], [74, 0, 71, 0, 0, 0, 0, 0],
+                  [76, 0, 0, 72, 0, 0, 71, 69], [72, 0, 0, 0, 69, 0, 72, 0], [67, 0, 72, 0, 76, 0, 0, 0], [71, 0, 68, 0, 71, 0, 76, 0]];
+    const ARP = [0, 1, 2, 1, 0, 1, 2, 1];
+
+    function init() {
+      if (ctx) return true;
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
+      ctx = new AC();
+      const comp = ctx.createDynamicsCompressor();
+      master = ctx.createGain(); master.gain.value = 1;
+      bgmBus = ctx.createGain(); bgmBus.gain.value = 0.5;
+      sfxBus = ctx.createGain(); sfxBus.gain.value = 0.8;
+      softBus = ctx.createBiquadFilter(); softBus.type = 'lowpass'; softBus.frequency.value = 2400;
+      leadBus = ctx.createGain(); leadBus.gain.value = 1;
+      delay = ctx.createDelay(1); delay.delayTime.value = 0.3;
+      const fb = ctx.createGain(); fb.gain.value = 0.3; const wet = ctx.createGain(); wet.gain.value = 0.45;
+      delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(bgmBus);
+      leadBus.connect(softBus); leadBus.connect(delay); softBus.connect(bgmBus);
+      bgmBus.connect(master); sfxBus.connect(master); master.connect(comp); comp.connect(ctx.destination);
+      const len = ctx.sampleRate; noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      return true;
+    }
+    function tone(t, f, dur, type, vol, dest, slide) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, slide), t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(dest || sfxBus); o.start(t); o.stop(t + dur + 0.05);
+    }
+    function noise(t, dur, vol, f0, f1, type, dest) {
+      const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+      const fl = ctx.createBiquadFilter(); fl.type = type || 'lowpass'; fl.frequency.setValueAtTime(f0, t);
+      if (f1) fl.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      s.connect(fl); fl.connect(g); g.connect(dest || sfxBus); s.start(t); s.stop(t + dur + 0.05);
+    }
+    const stepDur = () => 60 / Math.min(144, 92 + (Math.max(1, floor) - 1) * 3 + (floor % 5 === 0 ? 14 : 0)) / 2;
+
+    function schedule() {
+      if (!ctx || ctx.state !== 'running') { nextT = Math.max(nextT, ctx ? ctx.currentTime : 0); return; }
+      let guard = 0;
+      while (nextT < ctx.currentTime + 0.25 && guard++ < 16) {
+        const bar = (stepI >> 3) & 7, s = stepI & 7, ch = PROG[bar], sd = stepDur(), t = nextT;
+        if (s === 0 || s === 4) tone(t, mtof(ch.r), sd * 3.6, 'triangle', 0.30, bgmBus);
+        if (s === 3 || s === 7) tone(t, mtof(ch.r + (s === 3 ? 12 : 7)), sd * 1.2, 'triangle', 0.15, bgmBus);
+        tone(t, mtof(ch.t[ARP[s]] + (s % 4 === 3 ? 12 : 0)), sd * 0.9, 'square', 0.03, softBus);
+        if (s & 1) noise(t, 0.04, 0.04, 6500, null, 'highpass', bgmBus);
+        const n = LEAD[bar][s]; if (n) tone(t, mtof(n), sd * 2.2, 'square', 0.05, leadBus);
+        nextT += sd; stepI++;
+      }
+    }
+    function loopStart() {
+      if (timer || !ctx || ctx.state !== 'running') return;
+      nextT = ctx.currentTime + 0.1; stepI = 0; timer = setInterval(schedule, 60);
+    }
+    function unlock() {
+      if (!init()) return;
+      if (muted || ctx.state === 'running') return;
+      ctx.resume().then(() => { if (wanted) loopStart(); }).catch(() => {});
+    }
+    ['pointerup', 'touchend', 'click', 'keydown'].forEach(t => addEventListener(t, unlock, true));
+    document.addEventListener('visibilitychange', () => {
+      if (!ctx) return;
+      if (document.hidden) ctx.suspend().catch(() => {});
+      else if (!muted) ctx.resume().catch(() => {});
+    });
+
+    function sfx(name, delay) {
+      if (!ctx || muted || ctx.state !== 'running') return;
+      const t = ctx.currentTime + (delay || 0) + 0.001;
+      const seq = (notes, type, vol, gap, len) => notes.forEach((f, i) => tone(t + i * gap, f, len || gap * 1.6, type, vol));
+      switch (name) {
+        case 'step': noise(t, 0.04, 0.04, 900, 300); break;
+        case 'hit': tone(t, 260, 0.1, 'square', 0.18, null, 90); noise(t, 0.08, 0.15, 3000, 500); break;
+        case 'kill': tone(t, 330, 0.08, 'square', 0.14); tone(t + 0.07, 660, 0.14, 'square', 0.14); noise(t, 0.14, 0.12, 2500, 300); break;
+        case 'hurt': tone(t, 180, 0.22, 'sawtooth', 0.2, null, 55); noise(t, 0.15, 0.2, 1800, 200); break;
+        case 'arrow': noise(t, 0.18, 0.14, 3200, 900, 'bandpass'); tone(t, 1400, 0.14, 'square', 0.06, null, 500); break;
+        case 'gold': tone(t, 1319, 0.07, 'square', 0.09); tone(t + 0.07, 1760, 0.16, 'square', 0.09); break;
+        case 'potion': seq([523, 659, 784], 'triangle', 0.2, 0.07, 0.14); break;
+        case 'item': seq([659, 784, 988, 1319], 'square', 0.09, 0.06, 0.12); break;
+        case 'levelup': seq([523, 659, 784, 1047, 784, 1047], 'square', 0.11, 0.09, 0.14); tone(t + 0.54, 1319, 0.4, 'square', 0.11); break;
+        case 'stairs': tone(t, 520, 0.45, 'triangle', 0.24, null, 120); noise(t, 0.3, 0.06, 1500, 200); break;
+        case 'shop': tone(t, 1047, 0.08, 'triangle', 0.16); tone(t + 0.08, 1319, 0.16, 'triangle', 0.16); break;
+        case 'buy': tone(t, 1568, 0.07, 'square', 0.1); tone(t + 0.07, 2093, 0.26, 'square', 0.1); break;
+        case 'close': tone(t, 600, 0.07, 'triangle', 0.14, null, 400); break;
+        case 'boss': tone(t, 110, 0.7, 'sawtooth', 0.2, null, 55); tone(t + 0.15, 117, 0.7, 'sawtooth', 0.14, null, 58); noise(t, 0.6, 0.12, 600, 80); break;
+        case 'bossdown': seq([392, 523, 659, 784, 1047], 'square', 0.12, 0.1, 0.16); tone(t + 0.5, 1319, 0.6, 'square', 0.12); noise(t, 0.3, 0.1, 2000, 300); break;
+        case 'gameover': seq([392, 349, 311, 262], 'sawtooth', 0.12, 0.3, 0.45); noise(t, 0.5, 0.1, 800, 100); break;
+      }
+    }
+    return {
+      sfx,
+      play() { wanted = true; loopStart(); },
+      stop() { wanted = false; clearInterval(timer); timer = null; },
+      isMuted: () => muted,
+      toggle() {
+        muted = !muted;
+        try { localStorage.setItem('mrl-mute', muted ? '1' : '0'); } catch (e) {}
+        if (!muted) { init(); ctx && ctx.resume().then(() => { if (wanted) loopStart(); sfx('shop'); }).catch(() => {}); }
+        else if (ctx) ctx.suspend().catch(() => {});
+        return muted;
+      }
+    };
+  })();
+  $('mute').textContent = Snd.isMuted() ? '🔇' : '🔊';
+  $('mute').addEventListener('click', () => { $('mute').textContent = Snd.toggle() ? '🔇' : '🔊'; });
+
+  /* ---------- ログ・表示 ---------- */
+  function say(t) {
+    logs.push(t); if (logs.length > 3) logs.shift();
+    $('log').innerHTML = logs.map(l => '<div>' + l + '</div>').join('');
+  }
+  function banner(t) {
+    const b = $('banner'); b.textContent = t; b.classList.add('on');
+    setTimeout(() => b.classList.remove('on'), 1200);
+  }
+  function hitFx() {
+    const s = $('stage'); s.classList.remove('hit'); void s.offsetWidth; s.classList.add('hit');
+    setTimeout(() => s.classList.remove('hit'), 200);
+  }
+  function pop(x, y, txt, col) { pops.push({ x, y, txt, col, t: performance.now() }); }
+  function hud() {
+    $('hpbar').firstElementChild.style.width = Math.max(0, P.hp / P.maxhp * 100) + '%';
+    $('hptext').textContent = 'HP ' + Math.max(0, P.hp) + ' / ' + P.maxhp;
+    $('xpbar').firstElementChild.style.width = (P.xp / (P.lv * 8) * 100) + '%';
+    $('s-floor').textContent = floor; $('s-lv').textContent = P.lv;
+    $('s-atk').textContent = P.atk; $('s-def').textContent = P.def;
+    $('shopbtn').hidden = !(onShop() && !over);
+    const bs = ents.find(e => e.boss);
+    $('bossbar').hidden = !(bs && vis[bs.y][bs.x] && !over);
+    if (bs) { $('bossname').textContent = bs.e + ' ' + bs.n; $('bossfill').style.width = Math.max(0, bs.hp / bs.mhp * 100) + '%'; } $('s-gold').textContent = gold;
+  }
+
+  /* ---------- ダンジョン生成 ---------- */
+  function gen() {
+    map = Array.from({ length: MH }, () => Array(MW).fill(0));
+    seen = Array.from({ length: MH }, () => Array(MW).fill(false));
+    vis = Array.from({ length: MH }, () => Array(MW).fill(false));
+    rooms = []; ents = []; items = []; shop = null;
+    for (let tries = 0; tries < 80 && rooms.length < 10; tries++) {
+      const w = rnd(4, 8), h = rnd(4, 7), x = rnd(1, MW - w - 2), y = rnd(1, MH - h - 2);
+      if (rooms.some(r => x < r.x + r.w + 2 && x + w + 2 > r.x && y < r.y + r.h + 2 && y + h + 2 > r.y)) continue;
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) map[j][i] = 1;
+      const room = { x, y, w, h, cx: x + (w >> 1), cy: y + (h >> 1) };
+      if (rooms.length) {
+        const p = rooms[rooms.length - 1];
+        let cx = p.cx, cy = p.cy;
+        while (cx !== room.cx) { cx += Math.sign(room.cx - cx); map[cy][cx] = 1; }
+        while (cy !== room.cy) { cy += Math.sign(room.cy - cy); map[cy][cx] = 1; }
+      }
+      rooms.push(room);
+    }
+    const first = rooms[0], last = rooms[rooms.length - 1];
+    P.x = first.cx; P.y = first.cy;
+    stairs = { x: last.cx, y: last.cy };
+    if (floor % 5 === 0) {
+      // ボスの階：ボスを倒すまで階段は現れない
+      map[last.cy][last.cx] = 1;
+      const tier = floor / 5, b = BOSSES[(tier - 1) % BOSSES.length], bsc = 1 + (tier - 1) * 0.5;
+      const bhp = Math.round(b.hp * bsc);
+      ents.push({ ...b, boss: true, x: last.cx, y: last.cy, hp: bhp, mhp: bhp, atk: Math.round(b.atk * bsc), cd: 3 });
+    } else map[last.cy][last.cx] = 2;
+
+    const free = (r) => {
+      for (let k = 0; k < 30; k++) {
+        const x = rnd(r.x, r.x + r.w - 1), y = rnd(r.y, r.y + r.h - 1);
+        if (map[y][x] === 1 && !(x === P.x && y === P.y) && !ents.some(e => e.x === x && e.y === y) && !items.some(i => i.x === x && i.y === y)) return { x, y };
+      }
+      return null;
+    };
+    rooms.forEach((r, idx) => {
+      if (idx > 0) {
+        const n = rnd(1, 2) + (floor > 3 ? 1 : 0) + (floor > 7 ? 1 : 0);
+        for (let k = 0; k < n; k++) {
+          const pos = free(r); if (!pos) continue;
+          const pool = ENEMIES.filter(t => t.min <= floor);
+          const bag = []; pool.forEach(t => { for (let q = 0; q < t.w + (t.min >= floor - 2 ? 2 : 0); q++) bag.push(t); });
+          const t = pick(bag), sc = 1 + (floor - 1) * 0.12;
+          const hp0 = Math.round(t.hp * sc); ents.push({ ...t, x: pos.x, y: pos.y, hp: hp0, mhp: hp0, atk: Math.max(1, Math.round(t.atk * sc)), xp: t.xp });
+        }
+      }
+      if (idx > 0 && Math.random() < 0.55) { const p = free(r); if (p) items.push({ ...p, t: 'potion' }); }
+      if (Math.random() < 0.6) { const p = free(r); if (p) items.push({ ...p, t: 'gold', v: rnd(5, 15) * floor }); }
+      if (idx > 0 && Math.random() < 0.15) { const p = free(r); if (p) items.push({ ...p, t: 'sword' }); }
+      if (idx > 0 && Math.random() < 0.12) { const p = free(r); if (p) items.push({ ...p, t: 'shield' }); }
+    });
+    if (rooms.length > 1) {
+      const r = rooms[rnd(1, rooms.length - 1)], p = free(r);
+      if (p) shop = { x: p.x, y: p.y };
+    }
+    look();
+  }
+
+  /* ---------- 視界 ---------- */
+  function clear(x0, y0, x1, y1) {
+    let dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0), sx = Math.sign(x1 - x0), sy = Math.sign(y1 - y0), err = dx - dy, x = x0, y = y0;
+    while (x !== x1 || y !== y1) {
+      if ((x !== x0 || y !== y0) && map[y][x] === 0) return false;
+      const e2 = 2 * err;
+      if (e2 > -dy) { err -= dy; x += sx; }
+      if (e2 < dx) { err += dx; y += sy; }
+    }
+    return true;
+  }
+  function look() {
+    for (let y = 0; y < MH; y++) vis[y].fill(false);
+    const S = P.sight;
+    for (let y = P.y - S; y <= P.y + S; y++) for (let x = P.x - S; x <= P.x + S; x++) {
+      if (x < 0 || y < 0 || x >= MW || y >= MH) continue;
+      if ((x - P.x) ** 2 + (y - P.y) ** 2 > S * S + 1) continue;
+      if (clear(P.x, P.y, x, y)) { vis[y][x] = true; seen[y][x] = true; }
+    }
+  }
+
+  /* ---------- 行動 ---------- */
+  const enemyAt = (x, y) => ents.find(e => e.x === x && e.y === y);
+  const onShop = () => !!shop && P.x === shop.x && P.y === shop.y;
+  function shotClear(e) {
+    if (!clear(e.x, e.y, P.x, P.y)) return false;
+    const sx = Math.sign(P.x - e.x), sy = Math.sign(P.y - e.y);
+    for (let x = e.x + sx, y = e.y + sy; x !== P.x || y !== P.y; x += sx, y += sy) if (enemyAt(x, y)) return false;
+    return true;
+  }
+  function dmg(a) { return Math.max(1, a + rnd(-1, 1)); }
+
+  function mkMinion(name, x, y) {
+    const t = ENEMIES.find(q => q.n === name), sc = 1 + (floor - 1) * 0.12, hp = Math.round(t.hp * sc);
+    return { ...t, minion: true, x, y, hp, mhp: hp, atk: Math.max(1, Math.round(t.atk * sc)), xp: 1 };
+  }
+  function bossDown(b) {
+    ents = ents.filter(m => !m.minion);
+    map[stairs.y][stairs.x] = 2;
+    const g = floor * 40; gold += g;
+    items.push({ x: b.x, y: b.y, t: pick(['sword', 'shield']) });
+    pop(b.x, b.y, '+' + g, '#f5c542');
+    say('🏆 ' + b.n + 'を倒した！階段が現れた（+' + g + 'G）'); banner('BOSS DEFEATED!'); Snd.sfx('bossdown', 0.1);
+  }
+
+  function gain(xp) {
+    P.xp += xp;
+    while (P.xp >= P.lv * 8) {
+      P.xp -= P.lv * 8; P.lv++; P.maxhp += 4; P.hp = Math.min(P.maxhp, P.hp + 6);
+      if (P.lv % 2 === 0) P.atk++; else P.def++;
+      say('✨ レベル ' + P.lv + ' になった！'); banner('LEVEL UP!'); Snd.sfx('levelup', 0.15);
+    }
+  }
+
+  function step(dx, dy) {
+    if (over || shopOpen) return;
+    if (!dx && !dy && onShop()) { openShop(); return; }
+    if (dx || dy) {
+      const nx = P.x + dx, ny = P.y + dy;
+      if (nx < 0 || ny < 0 || nx >= MW || ny >= MH) return;
+      const en = enemyAt(nx, ny);
+      if (en) {
+        const d = dmg(P.atk); en.hp -= d; pop(en.x, en.y, '-' + d, '#fff'); Snd.sfx(en.hp <= 0 ? 'kill' : 'hit');
+        if (en.hp <= 0) {
+          ents.splice(ents.indexOf(en), 1); kills++;
+          say(en.e + ' ' + en.n + 'を倒した！ (+' + en.xp + 'XP)'); if (en.boss) bossDown(en); gain(en.xp);
+        } else say('⚔️ ' + en.n + 'に ' + d + ' ダメージ');
+      } else {
+        if (map[ny][nx] === 0) return;
+        P.x = nx; P.y = ny; Snd.sfx('step');
+        const it = items.find(i => i.x === nx && i.y === ny);
+        if (it) {
+          items.splice(items.indexOf(it), 1);
+          if (it.t === 'gold') { Snd.sfx('gold'); gold += it.v; say('💰 ' + it.v + ' ゴールドを拾った'); pop(nx, ny, '+' + it.v, '#f5c542'); }
+          if (it.t === 'potion') { Snd.sfx('potion'); const h = Math.min(P.maxhp - P.hp, 10 + floor); P.hp += h; say('🧪 回復薬で HP +' + h); pop(nx, ny, '+' + h, '#5bd68a'); }
+          if (it.t === 'shield') { Snd.sfx('item'); P.def++; say('🛡️ 盾を拾った！防御力 +1'); pop(nx, ny, 'DEF+1', '#6e9bff'); }
+          if (it.t === 'sword') { Snd.sfx('item'); P.atk++; say('🗡️ 剣を拾った！攻撃力 +1'); pop(nx, ny, 'ATK+1', '#6e9bff'); }
+        }
+        if (onShop()) say('🏪 ショップだ！「買い物する」ボタンか「・」で入店');
+        if (map[ny][nx] === 2) {
+          floor++; Snd.sfx('stairs'); const h = Math.ceil(P.maxhp * 0.2); P.hp = Math.min(P.maxhp, P.hp + h);
+          say('🪜 ' + floor + '階へ降りた（HP +' + h + '）'); banner(floor % 5 === 0 ? floor + 'F  BOSS' : floor + 'F');
+          if (floor % 5 === 0) { say('⚠️ この階には主がいる。倒さないと階段は現れない…'); Snd.sfx('boss'); }
+          gen(); hud(); return;
+        }
+      }
+    }
+    look(); enemyTurn(); look(); hud();
+    if (P.hp <= 0) end();
+  }
+
+  function enemyTurn() {
+    for (const e of ents.slice()) {
+      const dx = P.x - e.x, dy = P.y - e.y, dist = Math.abs(dx) + Math.abs(dy);
+      if (e.summon) {
+        e.cd = (e.cd || 0) - 1;
+        if (e.cd <= 0 && dist <= 8 && (vis[e.y][e.x] || dist <= 5) && ents.filter(m => m.minion).length < 3) {
+          const spots = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].map(d => [e.x + d[0], e.y + d[1]])
+            .filter(([x, y]) => map[y] && map[y][x] > 0 && !enemyAt(x, y) && !(x === P.x && y === P.y));
+          if (spots.length) {
+            const [x, y] = pick(spots); ents.push(mkMinion(e.summon, x, y)); e.cd = 6;
+            say('📣 ' + e.n + 'が ' + e.summon + 'を呼んだ！'); Snd.sfx('shop');
+            continue;
+          }
+        }
+      }
+      if (dist === 1) {
+        if (e.erratic && Math.random() < 0.25) { wander(e); continue; }
+        const d = Math.max(1, dmg(e.atk) - P.def); P.hp -= d; pop(P.x, P.y, '-' + d, '#ff6b6b'); hitFx(); Snd.sfx('hurt');
+        say(e.e + ' ' + e.n + 'の攻撃！ ' + d + ' ダメージ');
+        continue;
+      }
+      if (e.ranged && dist <= 9) {
+        if ((dx === 0 || dy === 0) && dist <= e.ranged && shotClear(e) && (!e.rate || (e.rc = (e.rc || 0) + 1) % e.rate === 0)) {
+          const d = Math.max(1, dmg(e.atk) - P.def); P.hp -= d; pop(P.x, P.y, '-' + d, '#ff6b6b'); hitFx();
+          Snd.sfx('arrow'); Snd.sfx('hurt', 0.14); shots.push({ x0: e.x, y0: e.y, x1: P.x, y1: P.y, t: performance.now() });
+          say(vis[e.y][e.x] ? e.e + ' ' + e.n + 'の' + (e.atkName || '矢') + '！ ' + d + ' ダメージ' : '🏹 暗闇から矢が飛んできた！ ' + d + ' ダメージ');
+          continue;
+        }
+        if (dx !== 0 && dy !== 0) {
+          const mv = Math.abs(dx) < Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
+          if (tryMove(e, e.x + mv[0], e.y + mv[1])) continue;
+        }
+      }
+      const near = vis[e.y][e.x] || dist <= 4;
+      if (near && dist <= 9 && !(e.erratic && Math.random() < 0.3)) {
+        const opts = Math.abs(dx) > Math.abs(dy) ? [[Math.sign(dx), 0], [0, Math.sign(dy)]] : [[0, Math.sign(dy)], [Math.sign(dx), 0]];
+        for (const [mx, my] of opts) if ((mx || my) && tryMove(e, e.x + mx, e.y + my)) break;
+      } else if (Math.random() < 0.3) wander(e);
+    }
+  }
+  function tryMove(e, x, y) {
+    if (x < 0 || y < 0 || x >= MW || y >= MH || map[y][x] === 0) return false;
+    if (enemyAt(x, y) || (x === P.x && y === P.y)) return false;
+    e.x = x; e.y = y; return true;
+  }
+  function wander(e) { const d = pick([[1, 0], [-1, 0], [0, 1], [0, -1]]); tryMove(e, e.x + d[0], e.y + d[1]); }
+
+  function end() {
+    over = true; $('shopbtn').hidden = true; Snd.stop(); Snd.sfx('gameover', 0.25);
+    const score = floor * 100 + gold + kills * 10 + P.lv * 20;
+    let nb = '';
+    if (floor > best) { best = floor; nb = '　🎉 最高記録更新！'; try { localStorage.setItem('mrl-best', best); } catch (e) {} }
+    $('over-text').innerHTML = '到達：<b>' + floor + '階</b>　レベル <b>' + P.lv + '</b><br>倒した敵：<b>' + kills + '</b>　ゴールド：<b>' + gold + '</b><br>スコア <b>' + score + '</b>' + nb + '<br>最高到達：' + best + '階';
+    $('over').classList.add('on');
+  }
+
+  /* ---------- ショップ ---------- */
+  const SHOP = [
+    { n: '🧪 回復薬', d: 'HPを全回復', price: () => 25 + floor * 8, ok: () => P.hp < P.maxhp, no: 'HP満タン', buy() { P.hp = P.maxhp; } },
+    { n: '❤️ 体力の指輪', d: '最大HP +5（その分も回復）', price: () => 50 + buys.hp * 35, ok: () => true, buy() { P.maxhp += 5; P.hp += 5; buys.hp++; } },
+    { n: '🗡️ 研ぎ石', d: '攻撃力 +1', price: () => 70 + buys.atk * 60, ok: () => true, buy() { P.atk++; buys.atk++; } },
+    { n: '🛡️ 鉄の盾', d: '防御力 +1（敵のダメージ −1）', price: () => 60 + buys.def * 50, ok: () => true, buy() { P.def++; buys.def++; } },
+    { n: '🔦 ランタン', d: '視界 +1（最大 9）', price: () => 45 + buys.sight * 40, ok: () => P.sight < 9, no: '最大', buy() { P.sight++; buys.sight++; look(); } },
+    { n: '🗺️ 地図の巻物', d: 'この階の全体を地図に表示', price: () => 35 + floor * 5, ok: () => true, buy() {
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        if (map[y][x] !== 0) { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const a = x + i, b = y + j; if (a >= 0 && b >= 0 && a < MW && b < MH) seen[b][a] = true; } }
+      }
+    } }
+  ];
+  function renderShop() {
+    $('shop-gold').textContent = '💰 ' + gold;
+    const list = $('shop-list'); list.innerHTML = '';
+    SHOP.forEach(s => {
+      const price = s.price(), usable = s.ok(), can = usable && gold >= price;
+      const b = document.createElement('button');
+      b.className = 'item'; b.disabled = !can;
+      b.innerHTML = '<div><div class="nm">' + s.n + '</div><div class="ds">' + s.d + '</div></div><div class="pr">' + (usable ? '💰 ' + price : s.no) + '</div>';
+      b.addEventListener('click', () => {
+        if (!s.ok() || gold < s.price()) return;
+        gold -= s.price(); s.buy(); say('🏪 ' + s.n + 'を買った'); Snd.sfx('buy'); hud(); renderShop();
+      });
+      list.appendChild(b);
+    });
+  }
+  function openShop() { shopOpen = true; Snd.sfx('shop'); renderShop(); $('shop').classList.add('on'); }
+  function closeShop() { shopOpen = false; $('shop').classList.remove('on'); }
+  $('shop-close').addEventListener('click', () => { Snd.sfx('close'); closeShop(); });
+  $('shopbtn').addEventListener('click', () => { if (!over && onShop()) openShop(); });
+
+  /* ---------- ミニマップ ---------- */
+  const mm = $('mm'), mctx = mm.getContext('2d'), MS = 2.5;
+  function drawMini() {
+    const d = Math.min(window.devicePixelRatio || 1, 3), px = Math.round(MW * MS);
+    if (mm.width !== Math.round(px * d)) { mm.width = Math.round(px * d); mm.height = Math.round(px * d); }
+    mm.style.width = mm.style.height = px + 'px';
+    mctx.setTransform(d, 0, 0, d, 0, 0);
+    mctx.clearRect(0, 0, px, px);
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!seen[y][x]) continue;
+      const t = map[y][x];
+      mctx.fillStyle = t === 0 ? '#2d2840' : t === 2 ? '#4ade80' : (vis[y][x] ? '#a99be0' : '#6b5f8f');
+      mctx.fillRect(x * MS, y * MS, MS, MS);
+    }
+    if (shop && seen[shop.y][shop.x]) { mctx.fillStyle = '#f5c542'; mctx.fillRect(shop.x * MS - .5, shop.y * MS - .5, MS + 1, MS + 1); }
+    mctx.fillStyle = '#ff5a5f';
+    for (const e of ents) if (vis[e.y][e.x]) mctx.fillRect(e.x * MS, e.y * MS, MS, MS);
+    mctx.fillStyle = '#fff'; mctx.fillRect(P.x * MS - 1, P.y * MS - 1, MS + 2, MS + 2);
+  }
+  $('mm').addEventListener('click', () => $('mmwrap').classList.add('off'));
+  $('mmbtn').addEventListener('click', () => $('mmwrap').classList.remove('off'));
+
+  function start() {
+    P = { x: 0, y: 0, hp: 20, maxhp: 20, atk: 3, def: 0, lv: 1, xp: 0, sight: 6 };
+    buys = { hp: 0, atk: 0, def: 0, sight: 0 }; closeShop();
+    floor = 1; kills = 0; gold = 0; over = false; logs = []; pops = []; shots = [];
+    $('over').classList.remove('on'); Snd.play();
+    gen(); hud(); say('暗い迷宮に足を踏み入れた…'); say('🪜 を探して、できるだけ深く潜ろう。'); say('👆 画面のフリックや、長押しで連続移動もできる。');
+  }
+
+  /* ---------- 描画 ---------- */
+  let T = 40, dpr = 1;
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const w = cv.clientWidth; cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr); T = w / VW;
+  }
+  window.addEventListener('resize', resize);
+
+  function glyph(ch, x, y, size, alpha) {
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.font = Math.floor(T * size) + 'px "Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif';
+    ctx.fillText(ch, x + T / 2, y + T / 2 + T * 0.05);
+    ctx.globalAlpha = 1;
+  }
+
+  function draw(now) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, T * VW, T * VH);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (!P) return;
+    const ox = P.x - (VW >> 1), oy = P.y - (VH >> 1);
+    for (let vy = 0; vy < VH; vy++) for (let vx = 0; vx < VW; vx++) {
+      const mx = ox + vx, my = oy + vy;
+      if (mx < 0 || my < 0 || mx >= MW || my >= MH || !seen[my][mx]) continue;
+      const x = vx * T, y = vy * T, t = map[my][mx], lit = vis[my][mx];
+      if (t === 0) {
+        ctx.fillStyle = lit ? '#4a4163' : '#2a2540'; ctx.fillRect(x, y, T, T);
+        ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(x, y + T * .48, T, 1.5); ctx.fillRect(x + T * ((mx + my) % 2 ? .3 : .65), y, 1.5, T * .48); ctx.fillRect(x + T * ((mx + my) % 2 ? .65 : .3), y + T * .48, 1.5, T * .52);
+      } else {
+        ctx.fillStyle = lit ? ((mx + my) % 2 ? '#262035' : '#2b2439') : '#15121e'; ctx.fillRect(x, y, T, T);
+        if (t === 2) glyph('🪜', x, y, .8, lit ? 1 : .5);
+      }
+    }
+    if (shop && seen[shop.y][shop.x]) glyph('🏪', (shop.x - ox) * T, (shop.y - oy) * T, .8, vis[shop.y][shop.x] ? 1 : .5);
+    for (const it of items) {
+      if (!vis[it.y][it.x]) continue;
+      glyph(it.t === 'potion' ? '🧪' : it.t === 'gold' ? '💰' : it.t === 'shield' ? '🛡️' : '🗡️', (it.x - ox) * T, (it.y - oy) * T, .7);
+    }
+    for (const e of ents) {
+      if (!vis[e.y][e.x]) continue;
+      const x = (e.x - ox) * T, y = (e.y - oy) * T;
+      glyph(e.e, x, y, e.boss ? 1.05 : .8);
+      ctx.fillStyle = '#000'; ctx.fillRect(x + T * .12, y + T * .88, T * .76, 3);
+      const mhp = e.mhp || e.hp;
+      ctx.fillStyle = '#e5484d'; ctx.fillRect(x + T * .12, y + T * .88, T * .76 * Math.max(0, e.hp) / mhp, 3);
+    }
+    // プレイヤー
+    const px = (P.x - ox) * T, py = (P.y - oy) * T;
+    const g = ctx.createRadialGradient(px + T / 2, py + T / 2, 0, px + T / 2, py + T / 2, T * (P.sight + .5));
+    g.addColorStop(0, 'rgba(255,200,120,.10)'); g.addColorStop(1, 'rgba(255,200,120,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, T * VW, T * VH);
+    glyph('🧙', px, py - Math.sin(now / 250) * 1.5, .85);
+    // 矢
+    shots = shots.filter(s => now - s.t < 260);
+    ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (const s of shots) {
+      const k = (now - s.t) / 260, k0 = Math.max(0, k - .3);
+      const X = q => (s.x0 + (s.x1 - s.x0) * q - ox + .5) * T, Y = q => (s.y0 + (s.y1 - s.y0) * q - oy + .5) * T;
+      ctx.beginPath(); ctx.moveTo(X(k0), Y(k0)); ctx.lineTo(X(k), Y(k)); ctx.stroke();
+    }
+    // ダメージ表示
+    pops = pops.filter(p => now - p.t < 700);
+    ctx.font = 'bold ' + Math.floor(T * .42) + 'px system-ui,sans-serif';
+    for (const p of pops) {
+      const k = (now - p.t) / 700;
+      ctx.globalAlpha = 1 - k * k; ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.fillStyle = p.col;
+      const tx = (p.x - ox) * T + T / 2, ty = (p.y - oy) * T + T * .1 - k * T * .6;
+      ctx.strokeText(p.txt, tx, ty); ctx.fillText(p.txt, tx, ty); ctx.globalAlpha = 1;
+    }
+  }
+  function loop(now) { draw(now); if (P) drawMini(); requestAnimationFrame(loop); }
+
+  /* ---------- 入力 ---------- */
+  /* 長押しで連続移動 */
+  let rep = null;
+  function stopRep() { if (rep) { clearTimeout(rep.t); clearInterval(rep.i); rep = null; } }
+  function startRep(fn, delay) {
+    stopRep(); const r = rep = {};
+    r.t = setTimeout(() => { r.i = setInterval(() => { if (over || shopOpen) { stopRep(); return; } fn(); }, 130); }, delay == null ? 320 : delay);
+  }
+  addEventListener('blur', stopRep);
+  document.addEventListener('visibilitychange', stopRep);
+
+  document.querySelectorAll('#pad .btn').forEach(b => {
+    const [dx, dy] = b.dataset.d.split(',').map(Number);
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); step(dx, dy);
+      if (dx || dy) startRep(() => step(dx, dy));
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => b.addEventListener(t, stopRep));
+  });
+  $('wait').addEventListener('pointerdown', e => { e.preventDefault(); step(0, 0); });
+  $('retry').addEventListener('click', start);
+  const KEYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0], ' ': [0, 0], '.': [0, 0] };
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && shopOpen) { closeShop(); return; }
+    const k = KEYS[e.key]; if (!k) return;
+    e.preventDefault(); if (over && (e.key === ' ')) { start(); return; } step(k[0], k[1]);
+  });
+  /* 画面操作：タップ / フリック / 長押し */
+  let sx = 0, sy = 0, down = false, moved = false, cur = null, holdT = null;
+  const dirOf = (dx, dy) => Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
+  function tileDir(e) {
+    const r = cv.getBoundingClientRect();
+    const tx = Math.floor((e.clientX - r.left) / r.width * VW) - (VW >> 1), ty = Math.floor((e.clientY - r.top) / r.height * VH) - (VH >> 1);
+    return (!tx && !ty) ? [0, 0] : dirOf(tx, ty);
+  }
+  function go(d) { cur = d; step(d[0], d[1]); startRep(() => step(d[0], d[1])); }
+  cv.addEventListener('pointerdown', e => {
+    try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+    sx = e.clientX; sy = e.clientY; down = true; moved = false; cur = null; stopRep(); clearTimeout(holdT);
+    const d = tileDir(e);
+    holdT = setTimeout(() => {
+      if (!down || moved || !(d[0] || d[1])) return;
+      moved = true; cur = d; step(d[0], d[1]); startRep(() => step(d[0], d[1]), 0);
+    }, 380);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!down) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (cur && dx * cur[0] + dy * cur[1] > 0 && dirOf(dx, dy).join() === cur.join()) { sx = e.clientX; sy = e.clientY; return; }
+    if (Math.max(Math.abs(dx), Math.abs(dy)) > 22) {
+      clearTimeout(holdT); moved = true; sx = e.clientX; sy = e.clientY;
+      go(dirOf(dx, dy));
+    }
+  });
+  function release(e, cancel) {
+    if (!down) return;
+    down = false; clearTimeout(holdT); stopRep();
+    if (cancel || moved) { cur = null; return; }
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) > 22) { const d = dirOf(dx, dy); step(d[0], d[1]); }
+    else { const d = tileDir(e); step(d[0], d[1]); }
+    cur = null;
+  }
+  cv.addEventListener('pointerup', e => release(e, false));
+  cv.addEventListener('pointercancel', e => release(e, true));
+
+  resize(); start(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
